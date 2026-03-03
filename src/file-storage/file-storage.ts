@@ -1,5 +1,6 @@
 import { ReadStream } from 'node:fs';
 import type { ReadableStream } from 'node:stream/web';
+import { Readable } from 'node:stream';
 import { inject, injectable } from 'tsyringe';
 
 import { StorageBackend } from './storage-backend/storage-backend';
@@ -8,7 +9,7 @@ import { StorageBackendToken } from '../ioc-tokens';
 export interface FileStorage {
     /**
      * Upload file should handle a web standards ReadableStream and put the file into the storage backend.
-     * 
+     *
      * Chunk size is a parameter that should be used to determine the size of "chunks" of the file to store in
      * the storagebackend.
      *
@@ -39,16 +40,32 @@ export interface FileStorage {
 
 @injectable()
 export class AppFileStorage implements FileStorage {
-    constructor(@inject(StorageBackendToken) private backend: StorageBackend) {
-        console.log('TODO: implement AppFileStorage', this.backend);
-    }
+    constructor(@inject(StorageBackendToken) private backend: StorageBackend) {}
 
     public async uploadFile(
-        _fileStream: ReadableStream<Uint8Array> | ReadStream,
-        _fileName: string,
-        _chunkSize: number,
+        fileStream: ReadableStream<Uint8Array> | ReadStream,
+        fileName: string,
+        chunkSize: number,
         _parallel: number
-    ): Promise<void> {}
+    ): Promise<void> {
+        const nodeStream = Readable.from(fileStream);
+        let chunkIndex = 0;
+        let currentBuffer = Buffer.alloc(0);
+
+        for await (const data of nodeStream) {
+            currentBuffer = Buffer.concat([currentBuffer, data]);
+
+            while (currentBuffer.length >= chunkSize) {
+                const toUpload = currentBuffer.subarray(0, chunkSize);
+                await this.backend.set(`${fileName}:chunk:${chunkIndex++}`, toUpload);
+                currentBuffer = currentBuffer.subarray(chunkSize);
+            }
+        }
+
+        if (currentBuffer.length > 0) {
+            await this.backend.set(`${fileName}:chunk:${chunkIndex++}`, currentBuffer);
+        }
+    }
 
     public async downloadFile(fileName: string, _parallel: number): Promise<Buffer> {
         throw new Error(`File ${fileName} not found`);
