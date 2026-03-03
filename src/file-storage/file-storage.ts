@@ -1,6 +1,7 @@
 import { ReadStream } from 'node:fs';
 import type { ReadableStream } from 'node:stream/web';
 import { Readable } from 'node:stream';
+import pLimit from 'p-limit';
 import { inject, injectable } from 'tsyringe';
 import { createHash } from 'node:crypto';
 
@@ -47,8 +48,10 @@ export class AppFileStorage implements FileStorage {
         fileStream: ReadableStream<Uint8Array> | ReadStream,
         fileName: string,
         chunkSize: number,
-        _parallel: number
+        parallel: number = 4
     ): Promise<void> {
+        const activeUploads: Promise<void>[] = [];
+        const limit = pLimit(parallel);
         const hash = createHash('sha1');
         const nodeStream = Readable.from(fileStream);
         let chunkIndex = 0;
@@ -66,8 +69,10 @@ export class AppFileStorage implements FileStorage {
         }
 
         if (currentBuffer.length > 0) {
-            await this.backend.set(`${fileName}:chunk:${chunkIndex++}`, currentBuffer);
+            const index = chunkIndex++;
+            activeUploads.push(limit(() => this.backend.set(`${fileName}:chunk:${index}`, currentBuffer)));
         }
+        await Promise.all(activeUploads);
         const finalHash = hash.digest('hex');
         await this.backend.set(
             `${fileName}:meta`,
