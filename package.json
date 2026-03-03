@@ -26,6 +26,7 @@
     "dependencies": {
         "@hono/node-server": "^1.13.7",
         "hono": "^4.6.16",
+        "p-limit": "^7.3.0",
         "reflect-metadata": "0.2.2",
         "tsyringe": "^4.8.0"
     }
