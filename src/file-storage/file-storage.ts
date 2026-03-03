@@ -2,6 +2,7 @@ import { ReadStream } from 'node:fs';
 import type { ReadableStream } from 'node:stream/web';
 import { Readable } from 'node:stream';
 import { inject, injectable } from 'tsyringe';
+import { createHash } from 'node:crypto';
 
 import { StorageBackend } from './storage-backend/storage-backend';
 import { StorageBackendToken } from '../ioc-tokens';
@@ -48,11 +49,13 @@ export class AppFileStorage implements FileStorage {
         chunkSize: number,
         _parallel: number
     ): Promise<void> {
+        const hash = createHash('sha1');
         const nodeStream = Readable.from(fileStream);
         let chunkIndex = 0;
         let currentBuffer = Buffer.alloc(0);
 
         for await (const data of nodeStream) {
+            hash.update(data);
             currentBuffer = Buffer.concat([currentBuffer, data]);
 
             while (currentBuffer.length >= chunkSize) {
@@ -65,6 +68,14 @@ export class AppFileStorage implements FileStorage {
         if (currentBuffer.length > 0) {
             await this.backend.set(`${fileName}:chunk:${chunkIndex++}`, currentBuffer);
         }
+        const finalHash = hash.digest('hex');
+        await this.backend.set(
+            `${fileName}:meta`,
+            JSON.stringify({
+                totalChunks: chunkIndex,
+                checksum: finalHash,
+            })
+        );
     }
 
     public async downloadFile(fileName: string, _parallel: number): Promise<Buffer> {
