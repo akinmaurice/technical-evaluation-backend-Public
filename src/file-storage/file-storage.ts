@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import pLimit from 'p-limit';
 import { inject, injectable } from 'tsyringe';
 import { createHash } from 'node:crypto';
+import { computeChecksum } from './helpers';
 
 import { StorageBackend } from './storage-backend/storage-backend';
 import { StorageBackendToken } from '../ioc-tokens';
@@ -94,8 +95,7 @@ export class AppFileStorage implements FileStorage {
 
         const buffers = await Promise.all(chunkPromises);
         const finalFile = Buffer.concat(buffers as Buffer[]);
-
-        const actualHash = createHash('sha1').update(finalFile).digest('hex');
+        const actualHash = computeChecksum(finalFile);
         if (actualHash !== checksum) throw new Error('Integrity mismatch');
 
         return finalFile;
